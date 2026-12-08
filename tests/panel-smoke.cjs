@@ -12,6 +12,17 @@ const assert = require('node:assert/strict');
     const frame = page.frameLocator('go2rtc-admin-panel iframe');
     const login = frame.getByRole('heading', {name:'Sign in'});
     await login.waitFor();
+    const iframe = page.locator('go2rtc-admin-panel iframe');
+    for (const viewport of [{width:375,height:812}, {width:1024,height:690}]) {
+      await page.setViewportSize(viewport);
+      await page.waitForFunction(() => {
+        const iframe = document.querySelector('go2rtc-admin-panel').shadowRoot.querySelector('iframe');
+        const rect = iframe.getBoundingClientRect();
+        return rect.top >= 48 && rect.height > 300 &&
+          Math.abs(rect.bottom - window.visualViewport.height) <= 2;
+      });
+      assert.ok((await iframe.boundingBox()).height > viewport.height - 120);
+    }
     assert.equal(await frame.locator('form').count(), 1);
     let css;
     for (let i=0; i<30 && !css; i++) {

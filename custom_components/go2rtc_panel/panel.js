@@ -16,8 +16,36 @@ class Go2RTCAdminPanel extends HTMLElement {
       if (this.isConnected) this.start();
     }
   }
-  connectedCallback() { if (this.user && !this.started) this.start(); }
-  disconnectedCallback() { this.stop(); }
+  connectedCallback() {
+    this.measureHeight = this.measureHeight || (() => {
+      // HA's custom panel wrapper can have height:auto. Size to the visible
+      // viewport below the panel instead of inheriting that wrapper's height.
+      const viewport = window.visualViewport;
+      const bottom = viewport ? viewport.offsetTop + viewport.height : window.innerHeight;
+      const top = Math.max(0, this.getBoundingClientRect().top);
+      const size = Math.max(0, Math.floor(bottom - top)) + 'px';
+      if (this.style.getPropertyValue('--go2rtc-panel-height') !== size) {
+        this.style.setProperty('--go2rtc-panel-height', size);
+      }
+    });
+    this.measureHeight();
+    this.measureFrame = requestAnimationFrame(this.measureHeight);
+    window.addEventListener('resize', this.measureHeight);
+    window.visualViewport?.addEventListener('resize', this.measureHeight);
+    const parent = this.parentElement || this.getRootNode().host;
+    if (parent && typeof ResizeObserver !== 'undefined') {
+      this.panelObserver = new ResizeObserver(this.measureHeight);
+      this.panelObserver.observe(parent);
+    }
+    if (this.user && !this.started) this.start();
+  }
+  disconnectedCallback() {
+    cancelAnimationFrame(this.measureFrame);
+    window.removeEventListener('resize', this.measureHeight);
+    window.visualViewport?.removeEventListener('resize', this.measureHeight);
+    this.panelObserver?.disconnect();
+    this.stop();
+  }
   stop() {
     this.generation++;
     this.started = false;
@@ -33,10 +61,10 @@ class Go2RTCAdminPanel extends HTMLElement {
     this.shadowRoot.replaceChildren();
     const style = document.createElement('style');
     style.textContent = `
-      :host{position:relative;display:flex;flex-direction:column;height:100%;min-height:0;background:var(--primary-background-color,#f3f6fa);color:var(--primary-text-color,#242b36)}
+      :host{position:relative;display:flex;flex-direction:column;height:var(--go2rtc-panel-height,100vh);min-height:0;overflow:hidden;background:var(--primary-background-color,#f3f6fa);color:var(--primary-text-color,#242b36)}
       header{height:var(--header-height,56px);flex:none;display:flex;align-items:center;gap:12px;padding:0 12px;border-bottom:1px solid var(--divider-color,#dce4ef);background:var(--card-background-color,#fff)}
       strong{font:650 17px/1 system-ui,sans-serif}
-      iframe{display:block;width:100%;height:100%;flex:1;min-height:0;border:0}
+      iframe{display:block;width:100%;flex:1 1 0;min-height:0;border:0}
       [hidden]{display:none}
       p{max-width:48rem;margin:16px}
     `;

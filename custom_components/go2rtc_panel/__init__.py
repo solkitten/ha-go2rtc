@@ -36,7 +36,7 @@ async def async_setup_entry(hass, entry):
     try:
         await panel_custom.async_register_panel(
             hass, frontend_url_path=PANEL, webcomponent_name="go2rtc-admin-panel",
-            sidebar_title="go2rtc", sidebar_icon="mdi:cctv", module_url=f"{MODULE}?v=0.2.0",
+            sidebar_title="go2rtc", sidebar_icon="mdi:cctv", module_url=f"{MODULE}?v=0.2.1",
             require_admin=True, embed_iframe=False,
         )
     except Exception:

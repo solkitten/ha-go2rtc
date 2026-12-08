@@ -15,7 +15,8 @@ from custom_components.go2rtc_panel.proxy import Bridge, CONNECT, VIEW
 PANEL = (Path(__file__).resolve().parents[1] / "custom_components/go2rtc_panel/panel.js").read_text(encoding="utf-8")
 DOCUMENT = """
 <!doctype html><meta name="viewport" content="width=device-width, initial-scale=1">
-<style>html,body{height:100%;margin:0}</style><go2rtc-admin-panel></go2rtc-admin-panel>
+<style>body{margin:0}#ha-header{height:48px}</style>
+<div id="ha-header"></div><div id="auto-height-ha-panel"><go2rtc-admin-panel></go2rtc-admin-panel></div>
 <script type="module">
 import "/panel.js";
 document.querySelector("go2rtc-admin-panel").hass = {
