@@ -1,0 +1,20 @@
+{
+  "domain": "go2rtc_panel",
+  "name": "go2rtc Admin",
+  "version": "0.1.0",
+  "config_flow": true,
+  "dependencies": [
+    "frontend",
+    "http",
+    "panel_custom",
+    "websocket_api"
+  ],
+  "integration_type": "service",
+  "iot_class": "local_polling",
+  "codeowners": [
+    "@solkitten"
+  ],
+  "requirements": [],
+  "documentation": "https://github.com/solkitten/ha-go2rtc",
+  "issue_tracker": "https://github.com/solkitten/ha-go2rtc/issues"
+}

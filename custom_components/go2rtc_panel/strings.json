@@ -1,0 +1,20 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connect to go2rtc",
+        "description": "Enter the address of your go2rtc Web UI, including its port. Use a server you administer.",
+        "data": {
+          "url": "go2rtc address"
+        }
+      }
+    },
+    "error": {
+      "invalid_url": "Enter a valid HTTP(S) address with no credentials, query, or fragment.",
+      "cannot_connect": "Could not reach a compatible go2rtc-hksv server from Home Assistant."
+    },
+    "abort": {
+      "single_instance_allowed": "A go2rtc Admin integration is already configured."
+    }
+  }
+}
