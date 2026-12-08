@@ -18,7 +18,7 @@ const assert = require('node:assert/strict');
       await page.waitForFunction(() => {
         const iframe = document.querySelector('go2rtc-admin-panel').shadowRoot.querySelector('iframe');
         const rect = iframe.getBoundingClientRect();
-        return rect.top >= 48 && rect.height > 300 &&
+        return rect.top >= 48 && rect.height > window.visualViewport.height - 120 &&
           Math.abs(rect.bottom - window.visualViewport.height) <= 2;
       });
       assert.ok((await iframe.boundingBox()).height > viewport.height - 120);
@@ -38,6 +38,10 @@ const assert = require('node:assert/strict');
     await page.reload();
     await frame.getByText('camera-demo', {exact:true}).waitFor();
     assert.equal(await login.count(), 0, 'Refresh retained upstream auth');
+    await frame.getByRole('link', {name:'Links', exact:true}).click();
+    await frame.getByRole('heading', {name:'H264/H265 source'}).waitFor();
+    await frame.getByRole('heading', {name:'MJPEG source'}).waitFor();
+    assert.equal(await frame.getByRole('link', {name:'rtsp', exact:true}).count(), 3);
     await frame.getByRole('link',{name:'Config', exact:true}).click();
     const editor = frame.locator('textarea').first();
     await editor.waitFor();

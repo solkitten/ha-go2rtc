@@ -248,7 +248,7 @@ def allowed(tail):
         return False
     if not tail:
         return True
-    if tail.startswith("api/"):
+    if tail == "api" or tail.startswith("api/"):
         return tail not in {"api/exit"}
     return tail.endswith((".html", ".js", ".css", ".svg", ".png", ".ico", ".json", ".woff2"))
 
