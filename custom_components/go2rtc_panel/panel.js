@@ -94,17 +94,11 @@ class Go2RTCAdminPanel extends HTMLElement {
     frame.addEventListener('load', () => {
       if (!frame.hidden) status.hidden = true;
     });
-    let resume;
-    const key = 'go2rtc_panel/resume/' + this.user;
-    try { resume = sessionStorage.getItem(key); } catch {}
-    if (!resume || !/^[a-zA-Z0-9_-]{32,64}$/.test(resume)) {
-      resume = Array.from(crypto.getRandomValues(new Uint8Array(24)), n => n.toString(16).padStart(2, '0')).join('');
-      try { sessionStorage.setItem(key, resume); } catch {}
-    }
+    const resume = this.scopeId('resume', 'localStorage');
+    const tab = this.scopeId('tab', 'sessionStorage');
     try {
       const unsubscribe = await this.connection.subscribeMessage(msg => {
         if (generation !== this.generation || !msg?.ticket) return;
-        try { sessionStorage.setItem(key, msg.resume); } catch {}
         const form = document.createElement('form');
         form.method = 'POST';
         form.action = '/api/go2rtc_panel/connect';
@@ -120,7 +114,7 @@ class Go2RTCAdminPanel extends HTMLElement {
         frame.hidden = false;
         form.submit();
         form.remove();
-      }, {type:'go2rtc_panel/connect', ...(resume ? {resume} : {})});
+      }, {type:'go2rtc_panel/connect', resume, tab});
       if (generation !== this.generation) await unsubscribe();
       else this.unsubscribe = unsubscribe;
     } catch (e) {
@@ -128,6 +122,18 @@ class Go2RTCAdminPanel extends HTMLElement {
       status.textContent = e?.message || 'Home Assistant could not connect to go2rtc.';
       retry.hidden = false;
     }
+  }
+  scopeId(kind, storage) {
+    // Random route identifiers, not credentials. The cookie remains
+    // HttpOnly and every request still requires a live HA administrator lease.
+    const key = 'go2rtc_panel/' + kind + '/' + this.user;
+    let id;
+    try { id = window[storage].getItem(key); } catch {}
+    if (!id || !/^[a-zA-Z0-9_-]{32,64}$/.test(id)) {
+      id = Array.from(crypto.getRandomValues(new Uint8Array(24)), n => n.toString(16).padStart(2, '0')).join('');
+      try { window[storage].setItem(key, id); } catch {}
+    }
+    return id;
   }
   set narrow(value) {
     this._narrow = value;

@@ -10,7 +10,7 @@ from aiohttp.test_utils import TestClient, TestServer
 
 # This also installs the HA stand-ins for standalone tests.
 from test_panel import Go2RTCError
-from custom_components.go2rtc_panel.proxy import Bridge, CONNECT, VIEW
+from custom_components.go2rtc_panel.proxy import Bridge, CONNECT, VIEW, UPSTREAM_COOKIE
 
 
 class TestProxy(unittest.IsolatedAsyncioTestCase):
@@ -32,12 +32,16 @@ class TestProxy(unittest.IsolatedAsyncioTestCase):
                 raise web.HTTPSeeOther("/rtc/login.html")
             if req.path == "/rtc/external.html":
                 raise web.HTTPSeeOther("https://example.test/")
+            if req.path == "/rtc/api/auth/logout":
+                response = web.HTTPSeeOther("/rtc/login.html")
+                response.del_cookie("go2rtc_session")
+                raise response
             if req.method == "POST":
                 params = await req.post()
                 if params.get("password") != "fixture":
                     raise web.HTTPUnauthorized()
                 res = web.HTTPSeeOther("/rtc/")
-                res.set_cookie("go2rtc_session", "x" * 24)
+                res.set_cookie("go2rtc_session", "x" * 43)
                 raise res
             return web.Response(text="<form></form>", content_type="text/html", headers=[
                 ("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'"),
@@ -59,22 +63,22 @@ class TestProxy(unittest.IsolatedAsyncioTestCase):
         self.bridge = Bridge(self.http, self.upstream, is_admin)
         app = web.Application(client_max_size=4 * 1024 * 1024)
         app.router.add_post(CONNECT, self.bridge.connect)
-        app.router.add_route("*", VIEW + "{pane}/{tail:.*}", self.bridge.proxy)
+        app.router.add_route("*", VIEW + "{browser}/{pane}/{tail:.*}", self.bridge.proxy)
         self.http_client = TestClient(TestServer(app), cookie_jar=CookieJar(unsafe=True))
         await self.http_client.start_server()
         self.addAsyncCleanup(self.http_client.close)
         self.origin = str(self.http_client.make_url("/").origin())
         self.same = {"Origin": self.origin, "Sec-Fetch-Site": "same-origin"}
 
-    async def open_panel(self, resume=None):
-        lease, params = self.bridge.lease("admin", resume)
+    async def open_panel(self, resume=None, tab=None):
+        lease, params = self.bridge.lease("admin", resume, tab)
         async with self.http_client.post(CONNECT, data={"ticket": params["ticket"]},
                                          headers=self.same, allow_redirects=False) as response:
             self.assertEqual(response.status, 303)
             return lease, params, response.headers["Location"]
 
     async def test_roles_and_revocation(self):
-        async with self.http_client.get(VIEW + "missing/") as response:
+        async with self.http_client.get(VIEW + "missing/missing/") as response:
             self.assertEqual(response.status, 401)
         lease, params, url = await self.open_panel()
         async with self.http_client.post(CONNECT, data={"ticket": params["ticket"]},
@@ -102,13 +106,25 @@ class TestProxy(unittest.IsolatedAsyncioTestCase):
         async with self.http_client.post(url + "login.html", data={"password": "fixture"},
                                          headers=self.same, allow_redirects=False) as response:
             self.assertEqual(response.status, 303)
-            self.assertNotIn("Set-Cookie", response.headers)
+            token = response.cookies.get(UPSTREAM_COOKIE)
+            self.assertIsNotNone(token)
+            self.assertEqual(token["path"], url.rstrip("/").rsplit("/", 1)[0] + "/")
+            self.assertTrue(token["httponly"])
+            self.assertNotIn("go2rtc_session", response.cookies)
             self.assertEqual(response.headers["Location"], url)
+        # No HA runtime state is carried over. The same browser gets a new
+        # authorized lease and presents its existing upstream cookie.
         self.bridge.revoke(lease)
-        _, _, url2 = await self.open_panel(params["resume"])
+        fresh = Bridge(self.http, self.upstream, self.bridge.is_admin)
+        self.bridge.leases = fresh.leases
+        self.bridge.tickets = fresh.tickets
+        _, _, url2 = await self.open_panel(params["resume"], params["tab"])
+        self.assertEqual(url2, url)
+        async with self.http_client.get(url + "login.html", cookies={}) as response:
+            self.assertEqual(response.status, 200)
         async with self.http_client.get(url2 + "login.html") as response:
             self.assertEqual(response.status, 200)
-        self.assertEqual(self.last_cookie, "x" * 24)
+        self.assertEqual(self.last_cookie, "x" * 43)
         self.assertEqual(self.last_original, self.upstream.removesuffix("/rtc"))
         async with self.http_client.get(url2 + "external.html", allow_redirects=False) as response:
             self.assertEqual(response.status, 502)
@@ -116,10 +132,24 @@ class TestProxy(unittest.IsolatedAsyncioTestCase):
         async with self.http_client.get(url3 + "login.html") as response:
             self.assertEqual(response.status, 200)
         self.assertIsNone(self.last_cookie)
-        # Separate panel paths stay authorized when an additional tab connects.
+        # A second tab shares the upstream session, not the HA lease.
+        tablease, _, other_tab = await self.open_panel(params["resume"])
+        self.assertNotEqual(other_tab, url2)
+        async with self.http_client.get(other_tab + "login.html") as response:
+            self.assertEqual(response.status, 200)
+        self.assertEqual(self.last_cookie, "x" * 43)
+        self.bridge.revoke(tablease)
+        # Separate panel paths stay authorized when the additional tab closes.
         async with self.http_client.get(url2 + "login.html") as response:
             self.assertEqual(response.status, 200)
-        self.assertEqual(self.last_cookie, "x" * 24)
+        self.assertEqual(self.last_cookie, "x" * 43)
+        async with self.http_client.post(url2 + "api/auth/logout", headers=self.same,
+                                         allow_redirects=False) as response:
+            self.assertEqual(response.status, 303)
+            self.assertEqual(response.cookies[UPSTREAM_COOKIE]["max-age"], "0")
+        async with self.http_client.get(url2 + "login.html") as response:
+            self.assertEqual(response.status, 200)
+        self.assertIsNone(self.last_cookie)
 
     async def test_websocket_binary(self):
         _, _, url = await self.open_panel()

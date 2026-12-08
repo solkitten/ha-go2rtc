@@ -50,34 +50,59 @@ api:
 streams:
   camera-demo: rtsp://127.0.0.1:9/nonexistent
 """)
-        go = subprocess.Popen([os.environ["GO2RTC_TEST_EXE"], "-config", str(path)], cwd=d,
-                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                              creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        def start_go():
+            return subprocess.Popen([os.environ["GO2RTC_TEST_EXE"], "-config", str(path)], cwd=d,
+                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        go = start_go()
         try:
             async with ClientSession(cookie_jar=DummyCookieJar()) as session:
                 url = f"http://127.0.0.1:{port}/rtc"
-                for _ in range(50):
-                    try:
-                        if (await Client(session, url).status())["enabled"]:
-                            break
-                    except Go2RTCError:
-                        await asyncio.sleep(.1)
-                else:
-                    raise RuntimeError("Test go2rtc did not start")
+                async def ready():
+                    for _ in range(50):
+                        try:
+                            if (await Client(session, url).status())["enabled"]:
+                                break
+                        except Go2RTCError:
+                            await asyncio.sleep(.1)
+                    else:
+                        raise RuntimeError("Test go2rtc did not start")
+                await ready()
 
                 async def is_admin(uid):
                     return uid == "fixture-admin"
 
-                bridge = Bridge(session, url, is_admin)
+                def new_bridge():
+                    return Bridge(session, url, is_admin, namespace="test-entry")
+
+                bridge = new_bridge()
                 app = web.Application()
                 app.router.add_get("/", lambda_req_doc)
                 app.router.add_get("/panel.js", lambda_req_js)
-                app.router.add_post(CONNECT, bridge.connect)
-                app.router.add_route("*", VIEW + "{pane}/{tail:.*}", bridge.proxy)
+                async def connect(req):
+                    return await bridge.connect(req)
+
+                async def proxy(req):
+                    return await bridge.proxy(req)
+
+                async def restart(req):
+                    nonlocal bridge, go
+                    for lease in list(bridge.leases):
+                        bridge.revoke(lease)
+                    bridge = new_bridge()
+                    go.terminate()
+                    go.wait(timeout=10)
+                    go = start_go()
+                    await ready()
+                    return web.Response(status=204)
+
+                app.router.add_post("/fixture-restart", restart)
+                app.router.add_post(CONNECT, connect)
+                app.router.add_route("*", VIEW + "{browser}/{pane}/{tail:.*}", proxy)
 
                 async def ticket(req):
                     data = await req.json()
-                    _, payload = bridge.lease("fixture-admin", data.get("resume"))
+                    _, payload = bridge.lease("fixture-admin", data.get("resume"), data.get("tab"))
                     return web.json_response(payload)
 
                 app.router.add_post("/fixture-ticket", ticket)

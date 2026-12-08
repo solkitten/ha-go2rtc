@@ -5,7 +5,8 @@ const assert = require('node:assert/strict');
 (async () => {
   const browser = await chromium.launch({channel: 'msedge', headless: true});
   try {
-    const page = await browser.newPage({viewport: {width: 375, height: 812}, isMobile: true});
+    const context = await browser.newContext({viewport: {width: 375, height: 812}, isMobile: true});
+    const page = await context.newPage();
     page.on('dialog', d => d.accept());
     const address = process.env.HA_PROXY_TEST_URL;
     await page.goto(address);
@@ -38,6 +39,16 @@ const assert = require('node:assert/strict');
     await page.reload();
     await frame.getByText('camera-demo', {exact:true}).waitFor();
     assert.equal(await login.count(), 0, 'Refresh retained upstream auth');
+    assert.equal((await page.request.post(new URL('/fixture-restart', address).href)).status(), 204);
+    await page.reload();
+    await frame.getByText('camera-demo', {exact:true}).waitFor();
+    assert.equal(await login.count(), 0, 'Session restored after restarting go2rtc and replacing the HA proxy');
+    const reopened = await page.context().newPage();
+    await reopened.goto(address);
+    await reopened.frameLocator('go2rtc-admin-panel iframe').getByText('camera-demo', {exact:true}).waitFor();
+    await reopened.close();
+    assert.equal(await login.count(), 0, 'Opening a separate tab did not log out the first one');
+
     await frame.getByRole('link', {name:'Links', exact:true}).click();
     await frame.getByRole('heading', {name:'H264/H265 source'}).waitFor();
     await frame.getByRole('heading', {name:'MJPEG source'}).waitFor();

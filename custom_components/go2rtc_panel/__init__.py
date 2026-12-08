@@ -32,11 +32,11 @@ async def async_setup_entry(hass, entry):
         user = await hass.auth.async_get_user(user_id)
         return bool(user and user.is_active and user.is_admin)
 
-    bridge = Bridge(session, entry.data[CONF_URL], is_admin)
+    bridge = Bridge(session, entry.data[CONF_URL], is_admin, namespace=entry.entry_id)
     try:
         await panel_custom.async_register_panel(
             hass, frontend_url_path=PANEL, webcomponent_name="go2rtc-admin-panel",
-            sidebar_title="go2rtc", sidebar_icon="mdi:cctv", module_url=f"{MODULE}?v=0.2.2",
+            sidebar_title="go2rtc", sidebar_icon="mdi:cctv", module_url=f"{MODULE}?v=0.3.0",
             require_admin=True, embed_iframe=False,
         )
     except Exception:
@@ -51,7 +51,6 @@ async def async_unload_entry(hass, entry):
     bridge = hass.data.pop(DOMAIN)
     for key in list(bridge.leases):
         bridge.revoke(key)
-    bridge.browsers.clear()
     await bridge.http.close()
     return True
 
@@ -81,7 +80,7 @@ class ConnectView(RoutedView):
 
 class ProxyView(RoutedView):
     name = "api:go2rtc_panel:proxy"
-    url = VIEW + "{pane}/{tail:.*}"
+    url = VIEW + "{browser}/{pane}/{tail:.*}"
 
     async def get(self, request, **kwargs):
         return await self.get_bridge().proxy(request)
@@ -96,6 +95,7 @@ class ProxyView(RoutedView):
 @websocket_api.websocket_command({
     vol.Required("type"): "go2rtc_panel/connect",
     vol.Optional("resume"): vol.All(str, vol.Length(max=64)),
+    vol.Optional("tab"): vol.All(str, vol.Length(max=64)),
 })
 @websocket_api.async_response
 async def ws_connect(hass, connection, msg):
@@ -114,7 +114,7 @@ async def ws_connect(hass, connection, msg):
         if getattr(cleanup, "_go2rtc_panel", False):
             connection.subscriptions.pop(k, None)
             cleanup()
-    key, credentials = bridge.lease(user.id, msg.get("resume"))
+    key, credentials = bridge.lease(user.id, msg.get("resume"), msg.get("tab"))
 
     def close():
         bridge.revoke(key)

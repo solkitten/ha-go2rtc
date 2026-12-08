@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import dataclass
+import hashlib
 import re
 import secrets
 import time
@@ -16,10 +17,12 @@ ROOT = "/api/go2rtc_panel"
 VIEW = ROOT + "/view/"
 CONNECT = ROOT + "/connect"
 BROWSER_COOKIE = "ha_go2rtc_panel"
-SESSION_AGE = 12 * 60 * 60
+UPSTREAM_COOKIE = "ha_go2rtc_upstream"
+SESSION_AGE = 7 * 24 * 60 * 60
 TICKET_AGE = 30
 MAX_ACTIVE = 64
 TOKEN = re.compile(r"[A-Za-z0-9_-]{32,64}")
+UPSTREAM_TOKEN = re.compile(r"[a-zA-Z0-9_-]{43}")
 PATH = re.compile(r"(?:[a-zA-Z0-9_.-]+/)*[a-zA-Z0-9_.-]*")
 RESPONSE_HEADERS = {"content-type", "etag", "last-modified", "content-range",
                     "accept-ranges", "retry-after", "x-content-type-options"}
@@ -30,54 +33,45 @@ WEBSOCKET_LIMIT = 4 * 1024 * 1024
 
 
 @dataclass
-class Browser:
-    user: str
-    expires: float
-    pane: str
-    cookie: str | None = None
-
-
-@dataclass
 class Lease:
-    resume: str
     user: str
     ticket: str
+    browser: str
     pane: str
     expires: float
     origin: str | None = None
 
 
 class Bridge:
-    def __init__(self, http, url, is_admin):
+    def __init__(self, http, url, is_admin, namespace=""):
         self.http = http
         self.url = URL(url)
         self.origin = str(self.url.origin())
         self.is_admin = is_admin
-        self.browsers: dict[str, Browser] = {}
+        self.namespace = namespace
         self.leases: dict[str, Lease] = {}
         self.tickets: dict[str, str] = {}
 
-    def lease(self, user, resume=None):
+    def lease(self, user, resume=None, tab=None):
         now = time.monotonic()
-        for key, browser in list(self.browsers.items()):
-            if browser.expires <= now:
-                self.browsers.pop(key, None)
         for key, lease in list(self.leases.items()):
-            if lease.resume not in self.browsers or (not lease.origin and lease.expires <= now):
+            if lease.expires <= now:
                 self.revoke(key)
-        browser = self.browsers.get(resume)
-        if not browser or browser.user != user:
-            if len(self.browsers) >= MAX_ACTIVE:
-                self.browsers.pop(next(iter(self.browsers)))
-            if browser or not isinstance(resume, str) or not TOKEN.fullmatch(resume):
-                resume = secrets.token_urlsafe(32)
-            self.browsers[resume] = Browser(user, now + SESSION_AGE, secrets.token_urlsafe(16))
+        if not isinstance(resume, str) or not TOKEN.fullmatch(resume):
+            resume = secrets.token_urlsafe(32)
+        # A stable path lets the browser send the HttpOnly upstream cookie
+        # after an HA restart, but it does not grant access without a new lease.
+        scope = b"\0".join(part.encode() for part in (self.namespace, str(self.url), user, resume))
+        browser = hashlib.sha256(scope).hexdigest()[:32]
+        if not isinstance(tab, str) or not TOKEN.fullmatch(tab):
+            tab = secrets.token_urlsafe(32)
+        pane = hashlib.sha256(scope + b"\0" + tab.encode()).hexdigest()[:32]
         if len(self.leases) >= MAX_ACTIVE:
             self.revoke(next(iter(self.leases)))
         key, ticket = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
-        self.leases[key] = Lease(resume, user, ticket, self.browsers[resume].pane, now + TICKET_AGE)
+        self.leases[key] = Lease(user, ticket, browser, pane, now + TICKET_AGE)
         self.tickets[ticket] = key
-        return key, {"ticket": ticket, "resume": resume}
+        return key, {"ticket": ticket, "resume": resume, "tab": tab}
 
     def revoke(self, key):
         lease = self.leases.pop(key, None)
@@ -100,7 +94,8 @@ class Bridge:
                 or not await self.is_admin(lease.user) or self.leases.get(key) is not lease):
             raise web.HTTPForbidden()
         lease.origin = origin
-        panel_path = VIEW + lease.pane + "/"
+        lease.expires = time.monotonic() + SESSION_AGE
+        panel_path = VIEW + lease.browser + "/" + lease.pane + "/"
         response = web.HTTPSeeOther(panel_path)
         response.set_cookie(BROWSER_COOKIE, key, path=panel_path, max_age=SESSION_AGE, secure=origin.startswith("https:"),
                             httponly=True, samesite="Strict")
@@ -111,8 +106,8 @@ class Bridge:
     async def proxy(self, req):
         key = req.cookies.get(BROWSER_COOKIE, "")
         lease = self.leases.get(key) if TOKEN.fullmatch(key) else None
-        browser = self.browsers.get(lease.resume) if lease else None
-        if (not browser or not lease.origin or browser.expires <= time.monotonic()
+        if (not lease or not lease.origin or lease.expires <= time.monotonic()
+                or req.match_info.get("browser") != lease.browser
                 or req.match_info.get("pane") != lease.pane
                 or not await self.is_admin(lease.user) or self.leases.get(key) is not lease):
             raise web.HTTPUnauthorized(text="Open go2rtc from the Home Assistant sidebar.")
@@ -125,8 +120,9 @@ class Bridge:
         url = self.url.with_path(self.url.path.rstrip("/") + "/" + tail).with_query(req.query)
         headers = {k: v for k, v in req.headers.items() if k.lower() in REQUEST_HEADERS}
         headers["Origin"] = self.origin
-        if browser.cookie:
-            headers["Cookie"] = f"{COOKIE}={browser.cookie}"
+        cookie_token = req.cookies.get(UPSTREAM_COOKIE, "")
+        if UPSTREAM_TOKEN.fullmatch(cookie_token):
+            headers["Cookie"] = f"{COOKIE}={cookie_token}"
         if upgrade:
             if tail != "api/ws" or req.method != "GET":
                 raise web.HTTPNotFound()
@@ -153,20 +149,26 @@ class Bridge:
                 out["X-Content-Type-Options"] = "nosniff"
                 out["Referrer-Policy"] = "same-origin"
                 if source.status in REDIRECTS:
-                    dest = proxied_location(self.url, url, source.headers.get("Location", ""), VIEW + lease.pane + "/")
+                    dest = proxied_location(self.url, url, source.headers.get("Location", ""),
+                                             VIEW + lease.browser + "/" + lease.pane + "/")
                     if dest is None:
                         raise web.HTTPBadGateway(text="go2rtc returned a redirect outside this panel.")
                     out["Location"] = dest
                 if source.content_type == "text/html":
                     out["Content-Security-Policy"] = frame_policy(
                         source.headers.getall("Content-Security-Policy", []))
-                cookie = source.cookies.get(COOKIE)
-                if cookie:
-                    if not cookie.value or cookie["max-age"] == "0":
-                        browser.cookie = None
-                    elif re.fullmatch(r"[a-zA-Z0-9_=-]{16,256}", cookie.value):
-                        browser.cookie = cookie.value
                 response = web.StreamResponse(status=source.status, headers=out)
+                cookie = source.cookies.get(COOKIE)
+                if cookie is not None and req.method == "POST" and source.status == 303:
+                    cookie_path = VIEW + lease.browser + "/"
+                    if tail == "api/auth/logout":
+                        response.del_cookie(UPSTREAM_COOKIE, path=cookie_path)
+                    elif tail == "login.html" and UPSTREAM_TOKEN.fullmatch(cookie.value):
+                        age = cookie["max-age"]
+                        max_age = min(SESSION_AGE, int(age, 10)) if re.fullmatch(r"[0-9]{1,9}", age) else SESSION_AGE
+                        response.set_cookie(UPSTREAM_COOKIE, cookie.value, path=cookie_path,
+                                            max_age=max_age, secure=lease.origin.startswith("https:"),
+                                            httponly=True, samesite="Strict")
                 await response.prepare(req)
                 if req.method != "HEAD":
                     try:
@@ -206,7 +208,7 @@ class Bridge:
 
             async def check_lease():
                 while self.leases.get(key) is lease and await self.is_admin(lease.user):
-                    if lease.resume not in self.browsers or self.browsers[lease.resume].expires <= time.monotonic():
+                    if lease.expires <= time.monotonic():
                         break
                     await asyncio.sleep(5)
 

@@ -13,7 +13,7 @@ See the [Marketplace custom repository guide](https://www.home-assistant.io/inte
 
 ## Use
 
-Open **go2rtc** in the sidebar. If go2rtc has its own authentication enabled, sign in with your existing go2rtc credentials. The password is not stored in Home Assistant configuration. Reloading the browser tab reuses the active session; restarting HA or go2rtc or signing out requires a new sign-in.
+Open **go2rtc** in the sidebar. If go2rtc has its own authentication enabled, sign in with your existing go2rtc credentials. The password is not stored in Home Assistant configuration. The panel uses a path-scoped HttpOnly browser cookie and a separate, live administrator lease from HA. It stores neither a password nor a go2rtc cookie in HA itself. Reloading the tab or restarting HA reuses a valid session. A go2rtc build with session persistence also keeps it across go2rtc restarts, for up to seven days from sign-in. Signing out, expiration, or changing the go2rtc credentials ends the session.
 
 The panel loads the same pages and styles as direct access, including **Streams**, **Config**, and **Log**. HTTP requests and the player WebSocket go through Home Assistant. Direct-media paths such as RTSP, direct WebRTC connectivity, microphone permissions, and third-party vendor login redirects are not made remotely accessible by the proxy. The administration path does not require the browser to reach the camera network.
 
