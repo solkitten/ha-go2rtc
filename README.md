@@ -2,6 +2,9 @@
 
 Open the original web interface of a separate go2rtc-hksv server from the Home Assistant sidebar. Home Assistant proxies the requests; the browser never connects directly to the go2rtc LAN address. No go2rtc port forward or separate public domain is needed.
 
+> [!IMPORTANT]
+> This integration is designed and tested for the custom UI build of `go2rtc-hksv`. Persistent sign-in requires a build that includes the server-side session store, with session authentication enabled. Stock go2rtc and other builds without that store may still display the UI, but the integration cannot keep you signed in across go2rtc restarts on those builds.
+
 ## Install from Home Assistant Marketplace
 
 1. Open **Settings → Marketplace → Add from link**. Connect GitHub if prompted.
@@ -13,7 +16,7 @@ See the [Marketplace custom repository guide](https://www.home-assistant.io/inte
 
 ## Use
 
-Open **go2rtc** in the sidebar. If go2rtc has its own authentication enabled, sign in with your existing go2rtc credentials. The password is not stored in Home Assistant configuration. The panel uses a path-scoped HttpOnly browser cookie and a separate, live administrator lease from HA. It stores neither a password nor a go2rtc cookie in HA itself. Reloading the tab or restarting HA reuses a valid session. A go2rtc build with session persistence also keeps it across go2rtc restarts, for up to seven days from sign-in. Signing out, expiration, or changing the go2rtc credentials ends the session.
+Open **go2rtc** in the sidebar. If go2rtc has its own authentication enabled, sign in with your existing go2rtc credentials. The password is not stored in Home Assistant configuration. The panel uses a path-scoped HttpOnly browser cookie and a separate, live administrator lease from HA. It stores neither a password nor a go2rtc cookie in HA itself. Reloading the tab or restarting HA reuses a valid session. On the supported `go2rtc-hksv` build, the session also survives go2rtc restarts and is valid for up to seven days from sign-in. Signing out, expiration, or changing the go2rtc credentials ends the session.
 
 The panel loads the same pages and styles as direct access, including **Streams**, **Config**, and **Log**. HTTP requests and the player WebSocket go through Home Assistant. Direct-media paths such as RTSP, direct WebRTC connectivity, microphone permissions, and third-party vendor login redirects are not made remotely accessible by the proxy. The administration path does not require the browser to reach the camera network.
 
