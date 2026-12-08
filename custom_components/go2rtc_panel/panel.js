@@ -73,6 +73,27 @@ class Go2RTCAdminPanel extends HTMLElement {
       textarea{margin-top:10px;height:60dvh;font:15px/1.45 monospace;white-space:pre;overflow:auto;tab-size:2}
       pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:10px 0 0;font:13px/1.55 monospace}
       img{display:block;width:min(100%,320px);height:auto;margin:8px 0;border-radius:6px}
+      .shell.signin{max-width:none;min-height:100%;padding:28px 16px 40px;color:#242b36;background:#f3f6fa;font:16px/1.45 system-ui,sans-serif}
+      .signin > :not(.signin-screen){display:none}
+      .signin-screen{width:min(100%,360px);margin-inline:auto}
+      .signin-brand{font-size:.875rem;font-weight:650;letter-spacing:.025em;margin:0 0 .45rem}
+      .signin-screen h1{font-size:1.55rem;font-weight:750;line-height:1.2}
+      .signin-copy{margin:.25rem 0 1.15rem;color:#364357}
+      .signin-card{display:grid;gap:.65rem;max-width:none;background:#fff;border:1px solid #e8ebf0;border-radius:13px;padding:12px;box-shadow:0 8px 18px #19243418}
+      .signin-card label{display:grid;gap:.35rem;font-size:.95rem;font-weight:620}
+      .signin-card input{background:#fff;border:1px solid #cbd2df;box-shadow:inset 0 1px 2px #1f28340d;padding:7px 9px;min-height:40px}
+      .signin-card button.primary{background:#00c7aa;color:#071b19;border:0;min-height:40px;font-weight:650}
+      .signin-card button.primary:hover:not(:disabled){background:#00bda2}
+      .signin-card :is(input,button):focus-visible{outline:2px solid #008574;outline-offset:2px}
+      .signin-feedback{margin:0;color:#a32036;font-size:.875rem}
+      .signin-feedback:empty{display:none}
+      @media(prefers-color-scheme:dark){
+        .shell.signin{background:#131d2c;color:#edf2f8}
+        .signin-copy{color:#c3d0e0}
+        .signin-card{background:#1b2739;border-color:#354259;box-shadow:0 8px 18px #0005}
+        .signin-card input{background:#141f2f;border-color:#455570;color:#edf2f8}
+        .signin-feedback{color:#ffb5c3}
+      }
       @media(max-width:599px){.shell{padding:10px}textarea{font-size:16px}.row button{flex:none}}
     `;
     const shell = this.el('main', undefined, this.shadowRoot);
@@ -93,7 +114,7 @@ class Go2RTCAdminPanel extends HTMLElement {
       notice.textContent = '';
       if (current.enabled && !current.authenticated) {
         this.session = '';
-        this.renderLogin(main);
+        this.renderLogin(shell);
         return;
       }
       if (current.enabled) this.button(headActions, 'Log out', async () => {
@@ -114,14 +135,28 @@ class Go2RTCAdminPanel extends HTMLElement {
       this.button(main, 'Retry', () => this.show());
     }
   }
-  renderLogin(main) {
-    this.el('p', 'Sign in with your go2rtc credentials. They are not saved by Home Assistant.', main);
-    const form = this.el('form', undefined, main);
+  renderLogin(shell) {
+    shell.classList.add('signin');
+    const page = this.el('div', undefined, shell);
+    page.className = 'signin-screen';
+    this.el('p', 'GO2RTC', page).className = 'signin-brand';
+    this.el('h1', 'Sign in', page);
+    this.el('p', 'Use your go2rtc API username and password.', page).className = 'signin-copy';
+    const form = this.el('form', undefined, page);
+    form.className = 'signin-card';
+    const feedback = this.el('p', '', form);
+    feedback.className = 'signin-feedback';
+    feedback.setAttribute('role', 'alert');
+    this.notice = feedback;
     const username = this.el('input', undefined, this.el('label', 'Username', form));
+    username.name = 'username';
     username.autocomplete = 'username';
+    username.autocapitalize = 'off';
+    username.spellcheck = false;
     username.required = true;
     const password = this.el('input', undefined, this.el('label', 'Password', form));
     password.type = 'password';
+    password.name = 'password';
     password.autocomplete = 'current-password';
     password.required = true;
     const button = this.el('button', 'Sign in', form);

@@ -7,7 +7,7 @@ const path = require('node:path');
   try {
     const page = await browser.newPage({viewport: {width: 375, height: 812}, isMobile: true});
     page.on('dialog', d => d.accept());
-    await page.setContent('<go2rtc-admin-panel></go2rtc-admin-panel>');
+    await page.setContent('<meta name="viewport" content="width=device-width, initial-scale=1"><go2rtc-admin-panel></go2rtc-admin-panel>');
     await page.addScriptTag({path: path.resolve(__dirname, '../custom_components/go2rtc_panel/panel.js')});
     await page.evaluate(() => {
       window.ops = [];
@@ -29,6 +29,15 @@ const path = require('node:path');
         return {};
       }};
     });
+    for (const width of [320, 375, 1200]) {
+      await page.setViewportSize({width, height: 812});
+      const card = page.locator('form.signin-card');
+      const box = await card.boundingBox();
+      assert.ok(box.width <= 360 && box.width <= width - 25);
+      assert.ok(Math.abs((box.x + box.width / 2) - width / 2) <= 2);
+      assert.notEqual(await card.evaluate(node => getComputedStyle(node).boxShadow), 'none');
+    }
+    await page.setViewportSize({width: 375, height: 812});
     await page.getByLabel('Username').fill('admin');
     await page.getByLabel('Password').fill('test');
     await page.getByRole('button', {name:'Sign in'}).click();
